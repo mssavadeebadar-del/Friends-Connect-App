@@ -1,0 +1,318 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  NORMAL_USER
+  ORGANIZATION
+  CELEBRITY
+  SUPPORT_AGENT
+  SUPER_ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  RESTRICTED
+  BLOCKED
+  DELETED
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum RestrictionType {
+  NO_RANDOM_CALLS
+  NO_CELEBRITY_CALLS
+  NO_EVENT_POSTING
+  NO_TICKET_BOOKING
+  NO_SUPPORT_CALLS
+}
+
+enum CelebrityAvailability {
+  ONLINE
+  BUSY
+  OFFLINE
+}
+
+enum MediaType {
+  PHOTO
+  VIDEO
+}
+
+enum CallType {
+  RANDOM_FRIEND_AUDIO
+  CELEBRITY_AUDIO
+  CELEBRITY_VIDEO
+  SUPPORT_AUDIO
+}
+
+enum CallStatus {
+  RINGING
+  ACTIVE
+  ENDED
+  DECLINED
+  MISSED
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  ESCALATED
+  RESOLVED
+}
+
+model User {
+  id                 String             @id @default(uuid())
+  phone              String?            @unique
+  email              String?            @unique
+  passwordHash       String?
+  displayName        String
+  avatarUrl          String?
+  role               UserRole           @default(NORMAL_USER)
+  status             AccountStatus      @default(ACTIVE)
+  verificationStatus VerificationStatus @default(UNVERIFIED)
+  isPremium          Boolean            @default(false)
+  premiumExpiresAt   DateTime?
+  latitude           Float?
+  longitude          Float?
+  city               String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  restrictions       UserRestriction[]  @relation("RestrictedUser")
+  issuedRestrictions UserRestriction[]  @relation("AdminIssuer")
+  celebrityProfile   CelebrityProfile?
+  organizationProfile OrganizationProfile?
+  bookings           EventBooking[]
+  subscriptions      Subscription[]
+  outgoingCalls      CallSession[]      @relation("Caller")
+  incomingCalls      CallSession[]      @relation("Callee")
+  supportTickets     SupportTicket[]    @relation("TicketCreator")
+  assignedTickets    SupportTicket[]    @relation("TicketAgent")
+  supportMessages    SupportMessage[]
+  reportsFiled       SafetyReport[]     @relation("Reporter")
+  reportsReceived    SafetyReport[]     @relation("ReportedUser")
+  blocksInitiated    UserBlock[]        @relation("Blocker")
+  blocksReceived     UserBlock[]        @relation("Blocked")
+}
+
+model OtpCode {
+  id        String   @id @default(uuid())
+  phone     String
+  codeHash  String
+  expiresAt DateTime
+  consumed  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([phone, createdAt])
+}
+
+model UserRestriction {
+  id              String          @id @default(uuid())
+  userId          String
+  restrictionType RestrictionType
+  reason          String
+  expiresAt       DateTime?
+  createdById     String
+  createdAt       DateTime        @default(now())
+
+  user      User @relation("RestrictedUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User @relation("AdminIssuer", fields: [createdById], references: [id])
+
+  @@index([userId, restrictionType])
+}
+
+model UserBlock {
+  id        String   @id @default(uuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+}
+
+model SafetyReport {
+  id             String   @id @default(uuid())
+  reporterId     String
+  reportedUserId String
+  callSessionId  String?
+  reason         String
+  resolved       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  reporter     User @relation("Reporter", fields: [reporterId], references: [id])
+  reportedUser User @relation("ReportedUser", fields: [reportedUserId], references: [id])
+}
+
+model CelebrityProfile {
+  id                 String                @id @default(uuid())
+  userId             String                @unique
+  stageName          String
+  category           String
+  bio                String
+  availability       CelebrityAvailability @default(OFFLINE)
+  acceptsAudioCalls  Boolean               @default(true)
+  acceptsVideoCalls  Boolean               @default(true)
+  slotDurationMin    Int                   @default(10)
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  user  User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  media CelebrityMedia[]
+}
+
+model CelebrityMedia {
+  id           String    @id @default(uuid())
+  celebrityId  String
+  mediaType    MediaType
+  mediaUrl     String
+  thumbnailUrl String?
+  caption      String?
+  createdAt    DateTime  @default(now())
+
+  celebrity CelebrityProfile @relation(fields: [celebrityId], references: [id], onDelete: Cascade)
+}
+
+model OrganizationProfile {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  companyName String
+  description String?
+  websiteUrl  String?
+  city        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  events Event[]
+}
+
+model Event {
+  id             String   @id @default(uuid())
+  organizationId String
+  title          String
+  description    String
+  category       String
+  bannerUrl      String?
+  venueName      String
+  address        String
+  city           String
+  latitude       Float
+  longitude      Float
+  startTime      DateTime
+  endTime        DateTime
+  isApproved     Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization OrganizationProfile @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  ticketTiers  EventTicketTier[]
+  bookings     EventBooking[]
+
+  @@index([latitude, longitude])
+  @@index([city, startTime])
+}
+
+model EventTicketTier {
+  id             String @id @default(uuid())
+  eventId        String
+  name           String
+  priceInPaise   Int
+  currency       String @default("INR")
+  totalSeats     Int
+  availableSeats Int
+
+  event    Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  bookings EventBooking[]
+}
+
+model EventBooking {
+  id            String   @id @default(uuid())
+  eventId       String
+  tierId        String
+  userId        String
+  quantity      Int
+  totalAmount   Int
+  currency      String   @default("INR")
+  qrCodeToken   String   @unique
+  paymentStatus String   @default("PAID")
+  createdAt     DateTime @default(now())
+
+  event Event           @relation(fields: [eventId], references: [id])
+  tier  EventTicketTier @relation(fields: [tierId], references: [id])
+  user  User            @relation(fields: [userId], references: [id])
+}
+
+model Subscription {
+  id         String   @id @default(uuid())
+  userId     String
+  planCode   String
+  amount     Int
+  currency   String   @default("INR")
+  provider   String   // RAZORPAY | STRIPE | APPLE_IAP | GOOGLE_PLAY
+  externalId String?
+  startsAt   DateTime @default(now())
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CallSession {
+  id          String     @id @default(uuid())
+  callType    CallType
+  status      CallStatus @default(RINGING)
+  callerId    String
+  calleeId    String?
+  rtcRoomId   String     @unique
+  startedAt   DateTime?
+  endedAt     DateTime?
+  durationSec Int?
+  createdAt   DateTime   @default(now())
+
+  caller User  @relation("Caller", fields: [callerId], references: [id])
+  callee User? @relation("Callee", fields: [calleeId], references: [id])
+
+  @@index([callerId, createdAt])
+  @@index([calleeId, createdAt])
+}
+
+model SupportTicket {
+  id              String       @id @default(uuid())
+  creatorId       String
+  assignedAgentId String?
+  subject         String
+  status          TicketStatus @default(OPEN)
+  activeRtcRoomId String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  creator       User             @relation("TicketCreator", fields: [creatorId], references: [id])
+  assignedAgent User?            @relation("TicketAgent", fields: [assignedAgentId], references: [id])
+  messages      SupportMessage[]
+}
+
+model SupportMessage {
+  id        String   @id @default(uuid())
+  ticketId  String
+  senderId  String
+  body      String
+  createdAt DateTime @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  sender User          @relation(fields: [senderId], references: [id])
+
+  @@index([ticketId, createdAt])
+}

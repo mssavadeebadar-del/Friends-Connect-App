@@ -1,0 +1,29 @@
+# Dependencies & Builds
+node_modules/
+dist/
+build/
+.next/
+out/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Android / Gradle
+android/.gradle/
+android/**/build/
+android/local.properties
+*.iml
+
+# iOS / Xcode / SwiftPM
+ios/.build/
+ios/.swiftpm/
+ios/DerivedData/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log
